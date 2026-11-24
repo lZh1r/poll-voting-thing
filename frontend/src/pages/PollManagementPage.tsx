@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { ArrowLeft, ExternalLink } from "lucide-react"
 import { Link, useLocation, useParams } from "react-router"
-import { usePoll } from "@/entities/poll/context"
+import { usePollDetails } from "@/entities/poll/usePollDetails"
+import { useSession } from "@/entities/user/context"
 import { PollResults } from "@/entities/poll/PollResults"
 import { PollStatusBadge } from "@/entities/poll/PollStatusBadge"
 import { EditOptionsForm } from "@/features/poll-form/EditOptionsForm"
@@ -12,7 +13,8 @@ import { DataState } from "@/shared/ui/DataState"
 import { Feedback } from "@/shared/ui/Feedback"
 
 function PollManagementContent({ pollId }: { pollId: string | undefined }) {
-    const { poll, isLoading, error, reload } = usePoll(pollId)
+    const { user, isLoading: sessionLoading } = useSession()
+    const { poll, isLoading, error, reload } = usePollDetails(user ? pollId : undefined)
     const [deleted, setDeleted] = useState(false)
     const location = useLocation()
 
@@ -21,7 +23,8 @@ function PollManagementContent({ pollId }: { pollId: string | undefined }) {
             <Button nativeButton={false} render={<Link to="/polls" />}>Вернуться к списку</Button>
         </DataState>
     )
-    if (isLoading) return <DataState kind="loading" title="Загружаем опрос…" />
+    if (sessionLoading || (user && isLoading)) return <DataState kind="loading" title="Загружаем опрос…" />
+    if (!user) return <DataState title="Нужен вход в аккаунт"><Button nativeButton={false} render={<Link to="/login" />}>Войти</Button></DataState>
     if (error) return <DataState kind="error" title="Не удалось загрузить опрос" description={error} onRetry={reload} />
     if (!poll) return (
         <DataState title="Опрос не найден" description="Проверьте ссылку. Возможно, опрос был удалён.">
@@ -45,9 +48,9 @@ function PollManagementContent({ pollId }: { pollId: string | undefined }) {
             <Card>
                 <CardHeader>
                     <CardTitle>Варианты ответа</CardTitle>
-                    <CardDescription>Измените варианты ответа. Удаление варианта также удалит его голоса.</CardDescription>
+                    <CardDescription>Варианты сохраняются по позиции; удалять можно последний. Его голоса тоже удалятся.</CardDescription>
                 </CardHeader>
-                <CardContent><EditOptionsForm poll={poll} /></CardContent>
+                <CardContent><EditOptionsForm key={poll.id} poll={poll} /></CardContent>
             </Card>
             <Card>
                 <CardHeader><CardTitle>Управление опросом</CardTitle></CardHeader>

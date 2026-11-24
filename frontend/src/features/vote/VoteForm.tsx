@@ -2,8 +2,8 @@ import { useState } from "react"
 import type { FormEvent } from "react"
 import { Check, LockKeyhole } from "lucide-react"
 import { z } from "zod"
-import type { Poll } from "@/entities/poll/model"
-import { usePolls } from "@/entities/poll/context"
+import type { PublicPoll } from "@/entities/poll/model"
+import { pollRepository } from "@/entities/poll/repository"
 import { useAction } from "@/shared/lib/useAction"
 import { useValidation } from "@/shared/lib/useValidation"
 import { Button } from "@/shared/ui/button"
@@ -14,18 +14,17 @@ import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group"
 
 const voteSchema = z.object({ optionId: z.string().min(1, "Выберите вариант ответа") })
 
-export function VoteForm({ poll }: { poll: Poll }) {
+export function VoteForm({ poll }: { poll: PublicPoll }) {
     const [selectedOption, setSelectedOption] = useState("")
     const [submitted, setSubmitted] = useState(false)
     const { errors, validate, clearError, inputProps } = useValidation()
     const { run, pending, error } = useAction()
-    const { vote } = usePolls()
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const data = validate(voteSchema, { optionId: selectedOption })
         if (!data) return
-        const result = await run(() => vote(poll.id, data.optionId))
+        const result = await run(() => pollRepository.vote(poll.id, data.optionId))
         if (result.ok) setSubmitted(true)
     }
 

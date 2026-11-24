@@ -1,12 +1,11 @@
 import { Link, useParams } from "react-router"
-import { usePoll } from "@/entities/poll/context"
+import { usePublicPoll } from "@/entities/poll/usePublicPoll"
 import { VoteForm } from "@/features/vote/VoteForm"
 import { Button } from "@/shared/ui/button"
 import { DataState } from "@/shared/ui/DataState"
 
-export default function VotePage() {
-    const { pollId } = useParams()
-    const { poll, isLoading, error, reload } = usePoll(pollId)
+function VoteContent({ pollId }: { pollId: string | undefined }) {
+    const { poll, loading: isLoading, error, reload } = usePublicPoll(pollId)
     if (isLoading) return <DataState kind="loading" title="Загружаем опрос…" />
     if (error) return <DataState kind="error" title="Не удалось загрузить опрос" description={error} onRetry={reload} />
     if (!poll) return (
@@ -24,4 +23,9 @@ export default function VotePage() {
             <VoteForm key={poll.id} poll={poll} />
         </section>
     )
+}
+
+export default function VotePage() {
+    const { pollId } = useParams()
+    return <VoteContent key={pollId} pollId={pollId} />
 }

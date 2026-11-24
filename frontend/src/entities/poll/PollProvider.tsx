@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
+import { useSession } from "@/entities/user/context"
 import { errorMessage } from "@/shared/lib/errors"
-import { POLLS_STORAGE_KEY, pollRepository } from "./repository"
+import { pollRepository } from "./repository"
 import { PollContext } from "./context"
 import type { PollContextValue, PollState } from "./context"
 import type { Poll } from "./model"
 
 export function PollProvider({ children }: { children: ReactNode }) {
+    const { user, isLoading: sessionLoading } = useSession()
     const [state, setState] = useState<PollState>({ polls: [], isLoading: true, error: null })
     const requestId = useRef(0)
 
     const reload = useCallback(() => {
         const currentRequest = ++requestId.current
+        if (!user) {
+            return Promise.resolve().then(() => {
+                if (currentRequest === requestId.current) setState({ polls: [], isLoading: false, error: null })
+            })
+        }
         return pollRepository.list().then(
             polls => {
                 if (currentRequest === requestId.current) setState({ polls, isLoading: false, error: null })
@@ -22,40 +29,37 @@ export function PollProvider({ children }: { children: ReactNode }) {
                 }
             }
         )
-    }, [])
+    }, [user])
 
     useEffect(() => {
-        void reload()
-        const onStorage = (event: StorageEvent) => {
-            if (event.key === POLLS_STORAGE_KEY || event.key === null) void reload()
-        }
-        window.addEventListener("storage", onStorage)
+        if (!sessionLoading) void reload()
         return () => {
             requestId.current += 1
-            window.removeEventListener("storage", onStorage)
         }
-    }, [reload])
+    }, [reload, sessionLoading])
 
-    function applyChange(result: { polls: Poll[]; poll: Poll }): Poll {
+    const applyChange = useCallback((poll: Poll): Poll => {
         requestId.current += 1
-        setState({ polls: result.polls, isLoading: false, error: null })
-        return result.poll
-    }
+        setState(current => ({ polls: [poll, ...current.polls.filter(item => item.id !== poll.id)], isLoading: false, error: null }))
+        return poll
+    }, [])
+    const getPoll = useCallback(async (pollId: string) => applyChange(await pollRepository.get(pollId)), [applyChange])
 
     const value: PollContextValue = {
         ...state,
+        isLoading: sessionLoading || state.isLoading,
         reload: () => {
             setState(current => ({ ...current, isLoading: true, error: null }))
             void reload()
         },
+        getPoll,
         createPoll: async data => applyChange(await pollRepository.create(data)),
         updateOptions: async (pollId, options) => applyChange(await pollRepository.updateOptions(pollId, options)),
         setStatus: async (pollId, status) => applyChange(await pollRepository.setStatus(pollId, status)),
-        vote: async (pollId, optionId) => applyChange(await pollRepository.vote(pollId, optionId)),
         deletePoll: async pollId => {
-            const polls = await pollRepository.remove(pollId)
+            await pollRepository.remove(pollId)
             requestId.current += 1
-            setState({ polls, isLoading: false, error: null })
+            setState(current => ({ ...current, polls: current.polls.filter(poll => poll.id !== pollId) }))
         },
     }
 

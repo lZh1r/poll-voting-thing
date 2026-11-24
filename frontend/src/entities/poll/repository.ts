@@ -1,111 +1,58 @@
 import { z } from "zod"
-import { demoPolls } from "./demo"
-import { optionsSchema, pollCreateSchema, pollSchema, pollStatusSchema } from "./model"
+import { apiRequest } from "@/shared/lib/api"
+import { pollCreateSchema, pollStatusSchema, publicPollSchema } from "./model"
 import type { Poll, PollCreate, PollOptionDraft, PollStatus } from "./model"
 
-export const POLLS_STORAGE_KEY = "polls:v1"
-const storedPollsSchema = z.array(pollSchema)
+const previewSchema = z.object({
+    id: z.uuid(), owner_id: z.uuid(), title: z.string(), description: z.string(),
+    status: pollStatusSchema, total_votes: z.number(), created_at: z.iso.datetime({ offset: true }),
+})
+const detailsSchema = previewSchema.extend({
+    options: z.array(z.object({ id: z.uuid(), text: z.string(), votes: z.number() })),
+})
 
-async function waitForStorage() {
-    await new Promise<void>(resolve => setTimeout(resolve, 150))
+function fromPreview(data: z.infer<typeof previewSchema>): Poll {
+    return { id: data.id, title: data.title, description: data.description, status: data.status,
+        totalVotes: data.total_votes, createdAt: new Date(data.created_at).toISOString(), options: [] }
 }
 
-function readPolls(): Poll[] {
-    try {
-        const stored = localStorage.getItem(POLLS_STORAGE_KEY)
-        return storedPollsSchema.parse(stored === null ? demoPolls : JSON.parse(stored))
-    } catch {
-        throw new Error("Не удалось загрузить опросы. Проверьте доступ к хранилищу браузера и попробуйте снова.")
-    }
-}
-
-function savePolls(polls: Poll[]) {
-    try {
-        localStorage.setItem(POLLS_STORAGE_KEY, JSON.stringify(storedPollsSchema.parse(polls)))
-    } catch {
-        throw new Error("Не удалось сохранить изменения. Проверьте свободное место и доступ к хранилищу браузера.")
-    }
-}
-
-function requirePoll(polls: Poll[], pollId: string): Poll {
-    const poll = polls.find(item => item.id === pollId)
-    if (!poll) throw new Error("Опрос не найден. Возможно, он был удалён.")
-    return poll
-}
-
-function replacePoll(polls: Poll[], poll: Poll) {
-    const updated = polls.map(item => item.id === poll.id ? poll : item)
-    savePolls(updated)
-    return { polls: updated, poll }
+function fromDetails(data: z.infer<typeof detailsSchema>): Poll {
+    return { ...fromPreview(data), options: data.options }
 }
 
 export const pollRepository = {
     async list(): Promise<Poll[]> {
-        await waitForStorage()
-        return readPolls()
+        const polls: Poll[] = []
+        let page: z.infer<typeof previewSchema>[]
+        do {
+            page = await apiRequest(`/api/polls?offset=${polls.length}&limit=100`, z.array(previewSchema))
+            polls.push(...page.map(fromPreview))
+        } while (page.length === 100)
+        return polls
     },
-
-    async create(input: PollCreate) {
+    async get(pollId: string): Promise<Poll> {
+        return fromDetails(await apiRequest(`/api/polls/${encodeURIComponent(pollId)}`, detailsSchema))
+    },
+    async getPublic(pollId: string) {
+        return apiRequest(`/api/votes/${encodeURIComponent(pollId)}`, publicPollSchema)
+    },
+    async create(input: PollCreate): Promise<Poll> {
         const data = pollCreateSchema.parse(input)
-        await waitForStorage()
-        const polls = readPolls()
-        const poll: Poll = {
-            id: crypto.randomUUID(),
-            title: data.title,
-            description: data.description,
-            status: "active",
-            totalVotes: 0,
-            createdAt: new Date().toISOString(),
-            options: data.options.map(text => ({ id: crypto.randomUUID(), text, votes: 0 })),
-        }
-        const updated = [poll, ...polls]
-        savePolls(updated)
-        return { polls: updated, poll }
+        return fromDetails(await apiRequest("/api/polls", detailsSchema, { method: "POST", body: JSON.stringify(data) }))
     },
-
-    async updateOptions(pollId: string, drafts: PollOptionDraft[]) {
-        const texts = optionsSchema.parse(drafts.map(option => option.text))
-        if (new Set(drafts.map(option => option.id)).size !== drafts.length) {
-            throw new Error("Варианты ответа должны иметь разные идентификаторы")
-        }
-        await waitForStorage()
-        const polls = readPolls()
-        const poll = requirePoll(polls, pollId)
-        const options = drafts.map((draft, index) => ({
-            id: draft.id,
-            text: texts[index],
-            votes: poll.options.find(option => option.id === draft.id)?.votes ?? 0,
-        }))
-        return replacePoll(polls, { ...poll, options, totalVotes: options.reduce((total, option) => total + option.votes, 0) })
+    async updateOptions(pollId: string, drafts: PollOptionDraft[]): Promise<Poll> {
+        return fromDetails(await apiRequest(`/api/polls/${encodeURIComponent(pollId)}`, detailsSchema,
+            { method: "PATCH", body: JSON.stringify({ options: drafts.map(option => option.text) }) }))
     },
-
-    async setStatus(pollId: string, input: PollStatus) {
-        const status = pollStatusSchema.parse(input)
-        await waitForStorage()
-        const polls = readPolls()
-        const poll = requirePoll(polls, pollId)
-        if (poll.status === "finished" && status !== "finished") {
-            throw new Error("Завершённый опрос нельзя возобновить")
-        }
-        return replacePoll(polls, { ...poll, status })
+    async setStatus(pollId: string, status: PollStatus): Promise<Poll> {
+        return fromDetails(await apiRequest(`/api/polls/${encodeURIComponent(pollId)}`, detailsSchema,
+            { method: "PATCH", body: JSON.stringify({ status }) }))
     },
-
-    async remove(pollId: string): Promise<Poll[]> {
-        await waitForStorage()
-        const polls = readPolls()
-        requirePoll(polls, pollId)
-        const updated = polls.filter(poll => poll.id !== pollId)
-        savePolls(updated)
-        return updated
+    async remove(pollId: string): Promise<void> {
+        await apiRequest(`/api/polls/${encodeURIComponent(pollId)}`, z.void(), { method: "DELETE" })
     },
-
-    async vote(pollId: string, optionId: string) {
-        await waitForStorage()
-        const polls = readPolls()
-        const poll = requirePoll(polls, pollId)
-        if (poll.status !== "active") throw new Error("Опрос больше не принимает ответы")
-        if (!poll.options.some(option => option.id === optionId)) throw new Error("Выберите один из вариантов опроса")
-        const options = poll.options.map(option => option.id === optionId ? { ...option, votes: option.votes + 1 } : option)
-        return replacePoll(polls, { ...poll, options, totalVotes: poll.totalVotes + 1 })
+    async vote(pollId: string, optionId: string): Promise<void> {
+        await apiRequest(`/api/votes/${encodeURIComponent(pollId)}`, z.object({ id: z.uuid() }),
+            { method: "POST", body: JSON.stringify({ option_id: optionId }) })
     },
 }

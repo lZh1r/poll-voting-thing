@@ -35,7 +35,7 @@ export const pollSchema = z.object({
     description: pollCreateSchema.shape.description,
     status: pollStatusSchema,
     totalVotes: z.number().int().nonnegative(),
-    options: z.array(pollOptionSchema).min(2).max(100),
+    options: z.array(pollOptionSchema).max(100),
     createdAt: z.iso.datetime(),
 })
 
@@ -44,3 +44,9 @@ export type Poll = z.infer<typeof pollSchema>
 export type PollOption = z.infer<typeof pollOptionSchema>
 export type PollOptionDraft = Pick<PollOption, "id" | "text">
 export type PollCreate = z.infer<typeof pollCreateSchema>
+
+export const publicPollSchema = z.object({
+    id: z.uuid(), title: z.string(), description: z.string(), status: pollStatusSchema,
+    options: z.array(z.object({ id: z.uuid(), text: z.string() })),
+})
+export type PublicPoll = z.infer<typeof publicPollSchema>

@@ -1,9 +1,9 @@
 import type { User } from "./model"
+import { responseError } from "@/shared/lib/api"
 
 async function readResponse(response: Response): Promise<User> {
     if (response.ok) return response.json() as Promise<User>
-    const body = await response.json().catch(() => null)
-    throw new Error(typeof body?.detail === "string" ? body.detail : "Не удалось выполнить вход. Попробуйте снова.")
+    throw await responseError(response)
 }
 
 export async function signInRequest(mode: "login" | "register", data: { email: string; password: string; name?: string }): Promise<User> {

@@ -34,7 +34,7 @@ export function EditOptionsForm({ poll }: { poll: Poll }) {
 
     return (
         <form noValidate onSubmit={submit} className="space-y-4">
-            <OptionsFields prefix="edit-option" options={options} errors={errors} disabled={pending} onChange={next => { setOptions(next); clearError("options"); setSaved(false) }} />
+            <OptionsFields prefix="edit-option" options={options} errors={errors} disabled={pending} removeFromEndOnly onChange={next => { setOptions(next); clearError("options"); setSaved(false) }} />
             <Feedback message={error} />
             <Feedback kind="success" message={saved ? "Варианты сохранены." : null} />
             <Button type="submit" variant="outline" disabled={pending}><Save /> {pending ? "Сохраняем…" : "Сохранить варианты"}</Button>

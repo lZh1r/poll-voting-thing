@@ -1,6 +1,7 @@
 import { createBrowserRouter, RouterProvider } from "react-router"
 import { PollProvider } from "@/entities/poll/PollProvider"
 import { SessionProvider } from "@/entities/user/SessionProvider"
+import { useSession } from "@/entities/user/context"
 import HomePage from "@/pages/HomePage"
 import LoginPage from "@/pages/LoginPage"
 import RegistrationPage from "@/pages/RegistrationPage"
@@ -27,6 +28,11 @@ const router = createBrowserRouter([
     },
 ])
 
+function AuthenticatedApp() {
+    const { user } = useSession()
+    return <PollProvider key={user?.id ?? "guest"}><RouterProvider router={router} /></PollProvider>
+}
+
 export default function App() {
-    return <SessionProvider><PollProvider><RouterProvider router={router} /></PollProvider></SessionProvider>
+    return <SessionProvider><AuthenticatedApp /></SessionProvider>
 }

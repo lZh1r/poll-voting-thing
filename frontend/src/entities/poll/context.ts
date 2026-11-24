@@ -9,11 +9,11 @@ export interface PollState {
 
 export interface PollContextValue extends PollState {
     reload: () => void
+    getPoll: (pollId: string) => Promise<Poll>
     createPoll: (data: PollCreate) => Promise<Poll>
     updateOptions: (pollId: string, options: PollOptionDraft[]) => Promise<Poll>
     setStatus: (pollId: string, status: PollStatus) => Promise<Poll>
     deletePoll: (pollId: string) => Promise<void>
-    vote: (pollId: string, optionId: string) => Promise<Poll>
 }
 
 export const PollContext = createContext<PollContextValue | null>(null)
@@ -22,9 +22,4 @@ export function usePolls(): PollContextValue {
     const context = useContext(PollContext)
     if (!context) throw new Error("PollProvider не подключён")
     return context
-}
-
-export function usePoll(pollId: string | undefined) {
-    const context = usePolls()
-    return { ...context, poll: context.polls.find(poll => poll.id === pollId) }
 }
